@@ -1,0 +1,5 @@
+PySide6
+qtpy
+qtwebview2
+requests
+uvicorn

@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+data/
+*.db
+app.py
+static/
+venv/
+.venv/
