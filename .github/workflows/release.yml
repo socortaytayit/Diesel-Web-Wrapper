@@ -1,0 +1,135 @@
+# Builds, tests and publishes the version set in CMakeLists.txt.
+# Runs when a v* tag is pushed, or from the Actions tab with "Run workflow".
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  release:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - name: Read the version
+        run: |
+          if ((Get-Content CMakeLists.txt -Raw) -notmatch 'project\(DieselMonitoring VERSION (\d+\.\d+\.\d+)') { throw 'No version in CMakeLists.txt' }
+          $version = $Matches[1]
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") { throw "Tag $env:GITHUB_REF_NAME does not match version $version" }
+          if ((Get-Content CHANGELOG.md -Raw) -notmatch "(?ms)^## $([regex]::Escape($version))\s*\n(.+?)(?=^## |\z)") { throw "CHANGELOG.md has no entry for $version" }
+          $Matches[1].Trim() | Set-Content notes.md
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Install Qt and MinGW
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: 6.8.3
+          arch: win64_mingw
+          archives: qtbase MinGW
+          tools: tools_mingw1310
+          cache: true
+
+      - name: Build
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $mingw = "$env:IQTA_TOOLS\mingw1310_64\bin"
+          $env:PATH = "$mingw;$env:QT_ROOT_DIR\bin;$env:PATH"
+          # CMake needs forward slashes: it reads a backslash as an escape.
+          $tools = $mingw.Replace('\', '/')
+          $qt = $env:QT_ROOT_DIR.Replace('\', '/')
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$qt" "-DCMAKE_CXX_COMPILER=$tools/g++.exe" "-DCMAKE_RC_COMPILER=$tools/windres.exe"
+          cmake --build build
+
+      - name: Test
+        timeout-minutes: 5
+        run: |
+          $env:PATH = "$env:IQTA_TOOLS\mingw1310_64\bin;$env:QT_ROOT_DIR\bin;$env:PATH"
+          & build\tests.exe -o build\tests.txt,txt
+          $code = $LASTEXITCODE
+          Get-Content build\tests.txt
+          exit $code
+
+      - name: Collect the app folder
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:PATH = "$env:IQTA_TOOLS\mingw1310_64\bin;$env:QT_ROOT_DIR\bin;$env:PATH"
+          $app = 'dist\Diesel Monitoring System'
+          New-Item -ItemType Directory $app | Out-Null
+          Copy-Item 'build\Diesel Monitoring System.exe', build\WebView2Loader.dll $app
+          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw --skip-plugin-types generic,networkinformation "$app\Diesel Monitoring System.exe"
+          foreach ($file in 'platforms\qwindows.dll', 'imageformats\qico.dll', 'tls\qschannelbackend.dll', 'libstdc++-6.dll') {
+            if (!(Test-Path "$app\$file")) { throw "$file is missing from the app folder" }
+          }
+
+      - name: Make the zip and the installer
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          New-Item -ItemType Directory release | Out-Null
+          Compress-Archive 'dist\Diesel Monitoring System' "release\Diesel-Monitoring-$env:VERSION-portable.zip"
+          $setup = "$env:RUNNER_TEMP\innosetup.exe"
+          Invoke-WebRequest https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe -OutFile $setup
+          if ((Get-FileHash $setup).Hash -ne '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0') { throw 'Inno Setup has another checksum' }
+          Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /DIR=`"$env:RUNNER_TEMP\inno`"" -Wait
+          & "$env:RUNNER_TEMP\inno\ISCC.exe" /Qp "/DAppVersion=$env:VERSION" "/DSourceDir=$PWD\dist\Diesel Monitoring System" "/DOutDir=$PWD\release" packaging\installer.iss
+
+      - name: Try the installer
+        timeout-minutes: 5
+        run: |
+          $dir = "$env:RUNNER_TEMP\installed"
+          $env:SOCOR_DIESEL_PROFILE_DIR = "$env:RUNNER_TEMP\profile"
+          # Stands in for the Diesel server.
+          $server = Start-Process (Get-Process -Id $PID).Path '-NoProfile', '-File', packaging\test-server.ps1 -PassThru -WindowStyle Hidden
+          for ($i = 0; $i -lt 20; $i++) { try { Invoke-WebRequest http://localhost:8099/ | Out-Null; break } catch { Start-Sleep 1 } }
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"   # no Qt here, as on an office PC
+          # A server PC with the Python version: its libraries go, the server and its data stay.
+          New-Item -ItemType Directory "$dir\_internal", "$dir\data", $env:SOCOR_DIESEL_PROFILE_DIR | Out-Null
+          'old' > "$dir\_internal\old.pyd"
+          'live' > "$dir\data\diesel.db"
+          'live' > "$dir\app.py"
+          '{"server_url": "http://localhost:8099"}' | Set-Content "$env:SOCOR_DIESEL_PROFILE_DIR\desktop_config.json"
+
+          $p = Start-Process "release\Diesel-Monitoring-Setup-$env:VERSION.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dir`"" -PassThru -Wait
+          if ($p.ExitCode) { throw "Setup failed: $($p.ExitCode)" }
+          if (Test-Path "$dir\_internal") { throw 'Setup left the old _internal folder' }
+          $exe = "$dir\Diesel Monitoring System.exe"
+          $shown = (Get-Item $exe).VersionInfo.ProductVersion
+          if (!$shown.StartsWith($env:VERSION)) { throw "The .exe says version $shown" }
+
+          $first = Start-Process $exe -PassThru
+          for ($i = 0; $i -lt 30 -and !(Test-Path "$env:SOCOR_DIESEL_PROFILE_DIR\WebView2\EBWebView"); $i++) { Start-Sleep 1 }
+          $second = Start-Process $exe -PassThru
+          if (!$second.WaitForExit(12000)) { throw 'A second copy kept running' }
+          Start-Sleep 5
+          if ($first.HasExited) { throw "The app closed by itself: $($first.ExitCode)" }
+          $log = Get-Content "$env:SOCOR_DIESEL_PROFILE_DIR\app.log"
+          $log
+          if ($log -match 'ERROR') { throw 'The app logged an error' }
+          if (!(Test-Path "$env:SOCOR_DIESEL_PROFILE_DIR\WebView2\EBWebView")) { throw 'The built-in browser never started' }
+
+          # The uninstaller closes the running app itself.
+          $uninstaller = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{D7A4BE77-4EE7-4A5B-BF8A-9C0A7F2A61E1}_is1').UninstallString.Trim('"')
+          Start-Process $uninstaller '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait
+          for ($i = 0; $i -lt 20 -and (Test-Path $exe); $i++) { Start-Sleep 1 }
+          if (Test-Path $exe) { throw 'Uninstalling left the app behind' }
+          if (!(Test-Path "$dir\data\diesel.db") -or !(Test-Path "$dir\app.py")) { throw 'Files of the Diesel server were deleted' }
+          Stop-Process -Id $server.Id
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Push-Location release
+          Get-ChildItem *.zip, *.exe | ForEach-Object { "$((Get-FileHash $_).Hash.ToLower())  $($_.Name)" } | Set-Content SHA256SUMS.txt
+          Pop-Location
+          gh release create "v$env:VERSION" --target $env:GITHUB_SHA --title "Diesel Monitoring System $env:VERSION" --notes-file notes.md (Get-ChildItem release).FullName

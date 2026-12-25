@@ -1,11 +1,16 @@
-__pycache__/
-*.pyc
 build/
 dist/
-*.spec
+release/
+*.exe
+*.zip
+CMakeLists.txt.user
+.vs/
+.vscode/
+# Files of the Diesel server, which never belong here
 data/
 *.db
 app.py
 static/
 venv/
 .venv/
+__pycache__/

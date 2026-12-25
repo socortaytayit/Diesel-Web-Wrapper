@@ -1,0 +1,27 @@
+#include <windows.h>
+IDI_ICON1 ICON "@CMAKE_SOURCE_DIR@/resources/icon.ico"
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,0
+FILEOS 0x40004L
+FILETYPE 0x1L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "SOCOR Construction Corporation"
+      VALUE "FileDescription", "SOCOR Diesel Monitoring System"
+      VALUE "FileVersion", "@PROJECT_VERSION@"
+      VALUE "InternalName", "DieselMonitoringSystem"
+      VALUE "LegalCopyright", "(c) 2026 JCB | PHL. All rights reserved."
+      VALUE "OriginalFilename", "Diesel Monitoring System.exe"
+      VALUE "ProductName", "Diesel Monitoring System"
+      VALUE "ProductVersion", "@PROJECT_VERSION@"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
