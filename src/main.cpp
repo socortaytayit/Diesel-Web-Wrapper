@@ -6,6 +6,9 @@
 
 int main(int argc, char **argv)
 {
+    // Only the browser view is a window of its own. If the title bar were one too, it couldn't
+    // move, resize or restore the main window.
+    QApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
     QApplication app(argc, argv);
     app.setApplicationName(APP_NAME);
     app.setQuitOnLastWindowClosed(false);

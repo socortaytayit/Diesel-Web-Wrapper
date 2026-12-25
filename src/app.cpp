@@ -11,6 +11,7 @@
 #include <QUrl>
 #include <windows.h>
 #include <iterator>
+#include <utility>
 
 static QString u8(const char *s) { return QString::fromUtf8(s); }
 static HWND hwndOf(const QWidget *w) { return reinterpret_cast<HWND>(w->winId()); }
@@ -43,6 +44,8 @@ void MainWindow::showEvent(QShowEvent *e)
 {
     QMainWindow::showEvent(e);
     SetWindowPos(hwndOf(this), nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);     // use our title bar
+    if (bar->internalWinId())       // see main.cpp; the release build stops on this
+        logError("The title bar is a window of its own, so the window can't be moved or resized");
 }
 void MainWindow::closeEvent(QCloseEvent *e)     // the app keeps running in the tray
 {
@@ -229,7 +232,12 @@ void App::changeServer()
 // ================================================================ window, tray, title bar
 void App::showMain()
 {
-    m_main->showMaximized();
+    if (std::exchange(m_shown, true)) {     // keep the size it was given since the app started
+        m_main->setWindowState(m_main->windowState() & ~Qt::WindowMinimized);
+        m_main->show();
+    } else {
+        m_main->showMaximized();
+    }
     m_main->raise();
     m_main->activateWindow();
     // Windows may ignore the above for a background app; a moment as "always on top" gets through.

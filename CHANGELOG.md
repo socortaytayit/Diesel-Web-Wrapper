@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.1
+
+- The window can be resized, moved and restored again: in 2.0.0 the Maximize/Restore button and dragging the top bar did nothing.
+- Opening the window from the tray icon keeps the size you gave it. It still starts maximized.
+
+**To update:** close the app from its tray icon (**Quit**), then run `Diesel-Monitoring-Setup-2.0.1.exe`. If you are still on 1.5.2, read the notes of [2.0.0](https://github.com/socortaytayit/Diesel-Web-Wrapper/releases/tag/v2.0.0) first.
+
 ## 2.0.0
 
 - Rewritten in C++ (Qt 6 and WebView2). It no longer needs or includes Python on client PCs.

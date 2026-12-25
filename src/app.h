@@ -54,4 +54,5 @@ private:
     int m_round = 0;            // answers for an earlier address or attempt are ignored
     bool m_onPage = false;      // the Diesel page is showing, not one of our messages
     bool m_changing = false;
+    bool m_shown = false;
 };
